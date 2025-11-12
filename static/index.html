@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Acme CSV Importer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-dark: #1e3a8a;
+            --gray-100: #f5f5f5;
+            --gray-300: #d1d5db;
+            --gray-700: #374151;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            margin: 0;
+            background: var(--gray-100);
+            color: #111;
+        }
+        header {
+            background: #fff;
+            border-bottom: 1px solid var(--gray-300);
+            padding: 1rem 2rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        header h1 {
+            margin: 0;
+            font-size: 1.2rem;
+            color: var(--gray-700);
+        }
+        nav a {
+            margin-right: 1rem;
+            text-decoration: none;
+            color: var(--primary);
+            font-weight: 600;
+        }
+        nav a:last-child {
+            margin-right: 0;
+        }
+        main {
+            padding: 2rem;
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+        .panel {
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        .panel h2 {
+            margin-top: 0;
+        }
+        .progress-bar {
+            width: 100%;
+            background: #f0f0f0;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-top: 1rem;
+        }
+        .progress-fill {
+            height: 24px;
+            background: var(--primary);
+            text-align: center;
+            line-height: 24px;
+            color: #fff;
+            transition: width 0.3s ease;
+        }
+        button {
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            padding: 0.65rem 1.5rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        button.secondary {
+            background: transparent;
+            color: var(--primary);
+            border: 1px solid var(--primary);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            text-align: left;
+            padding: 0.5rem;
+            border-bottom: 1px solid #eee;
+            font-size: 0.9rem;
+        }
+        .history-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            text-transform: capitalize;
+        }
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .status-completed { background: #16a34a; }
+        .status-processing { background: #eab308; }
+        .status-failed { background: #dc2626; }
+        .status-uploaded { background: #0ea5e9; }
+        .status-pending { background: #6b7280; }
+        .log {
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 0.75rem;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            max-height: 200px;
+            overflow: auto;
+        }
+        @media (max-width: 640px) {
+            header, main {
+                padding: 1rem;
+            }
+            nav a {
+                display: inline-block;
+                margin-bottom: 0.25rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Acme CSV Importer</h1>
+        <nav>
+            <a href="/static/index.html">Upload</a>
+            <a href="/static/products.html">Products</a>
+            <a href="/static/webhooks.html">Webhooks</a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="panel">
+            <h2>Upload Products CSV</h2>
+            <p>Upload files up to 500MB. Progress updates stream in real-time.</p>
+            <input type="file" id="fileInput" accept=".csv" />
+            <div style="margin-top:1rem;">
+                <button id="uploadBtn">Start Upload</button>
+                <button class="secondary" id="resetBtn" style="display:none;">Reset</button>
+            </div>
+
+            <div id="progressContainer" style="display:none; margin-top: 20px;">
+                <div class="progress-bar">
+                    <div id="progressFill" class="progress-fill" style="width: 0%">0%</div>
+                </div>
+                <p id="statusText">Waiting...</p>
+            </div>
+            <div class="log" id="eventLog" style="display:none; margin-top:1rem;"></div>
+        </section>
+
+        <section class="panel">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div>
+                    <h2>Recent Uploads</h2>
+                    <p style="margin:0;color:#555;">Latest 20 uploads with success and failure counts.</p>
+                </div>
+                <button class="secondary" id="refreshHistoryBtn">Refresh</button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>File</th>
+                            <th>Status</th>
+                            <th>Rows</th>
+                            <th>Started</th>
+                            <th>Completed</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyTable">
+                        <tr><td colspan="5">No uploads yet.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const uploadBtn = document.getElementById('uploadBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const progressContainer = document.getElementById('progressContainer');
+        const progressFill = document.getElementById('progressFill');
+        const statusText = document.getElementById('statusText');
+        const eventLog = document.getElementById('eventLog');
+        const historyTable = document.getElementById('historyTable');
+        const refreshHistoryBtn = document.getElementById('refreshHistoryBtn');
+        let eventSource = null;
+
+        uploadBtn.addEventListener('click', uploadFile);
+        resetBtn.addEventListener('click', () => {
+            resetState();
+            if (eventSource) eventSource.close();
+        });
+        refreshHistoryBtn.addEventListener('click', loadHistory);
+        document.addEventListener('DOMContentLoaded', loadHistory);
+
+        function resetState() {
+            progressContainer.style.display = 'none';
+            eventLog.style.display = 'none';
+            progressFill.style.width = '0%';
+            progressFill.textContent = '0%';
+            statusText.textContent = 'Waiting...';
+            uploadBtn.disabled = false;
+            resetBtn.style.display = 'none';
+        }
+
+        function appendLog(message) {
+            eventLog.style.display = 'block';
+            const timestamp = new Date().toLocaleTimeString();
+            eventLog.textContent = `[${timestamp}] ${message}\n${eventLog.textContent}`;
+        }
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                alert('Please select a CSV file.');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+            uploadBtn.disabled = true;
+            resetBtn.style.display = 'inline-flex';
+            progressContainer.style.display = 'block';
+            appendLog(`Uploading ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`);
+
+            try {
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const error = await response.json().catch(() => ({}));
+                    throw new Error(error.detail || 'Upload failed.');
+                }
+
+                const result = await response.json();
+                listenToProgress(result.task_id);
+            } catch (error) {
+                appendLog(error.message);
+                alert(error.message);
+                uploadBtn.disabled = false;
+            }
+        }
+
+        function listenToProgress(taskId) {
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            eventSource = new EventSource(`/api/progress/${taskId}`);
+
+            eventSource.addEventListener('progress', (event) => {
+                const data = JSON.parse(event.data);
+                progressFill.style.width = data.percentage + '%';
+                progressFill.textContent = data.percentage + '%';
+                statusText.textContent = data.detail || data.status;
+            });
+
+            eventSource.addEventListener('complete', (event) => {
+                const data = JSON.parse(event.data);
+                appendLog(`Upload ${data.status}${data.detail ? ` - ${data.detail}` : ''}`);
+                eventSource.close();
+                uploadBtn.disabled = false;
+                loadHistory();
+            });
+
+            eventSource.onerror = () => {
+                appendLog('Disconnected from server. Retrying...');
+                eventSource.close();
+                uploadBtn.disabled = false;
+            };
+        }
+
+        async function loadHistory() {
+            try {
+                const response = await fetch('/api/upload-history?limit=20');
+                if (!response.ok) throw new Error('Failed to load history');
+                const history = await response.json();
+                if (!history.length) {
+                    historyTable.innerHTML = '<tr><td colspan="5">No uploads yet.</td></tr>';
+                    return;
+                }
+                historyTable.innerHTML = history.map(item => {
+                    const started = new Date(item.started_at).toLocaleString();
+                    const completed = item.completed_at ? new Date(item.completed_at).toLocaleString() : '—';
+                    return `
+                        <tr>
+                            <td>${item.filename}</td>
+                            <td>
+                                <span class="history-status">
+                                    <span class="status-dot status-${item.status}"></span>
+                                    ${item.status}
+                                </span>
+                            </td>
+                            <td>${item.successful_rows}/${item.total_rows} (+${item.failed_rows} failed)</td>
+                            <td>${started}</td>
+                            <td>${completed}</td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (error) {
+                historyTable.innerHTML = `<tr><td colspan="5">${error.message}</td></tr>`;
+            }
+        }
+    </script>
+</body>
+</html>

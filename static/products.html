@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Products | Acme CSV Importer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        :root {
+            --primary: #2563eb;
+            --gray-100: #f5f5f5;
+            --gray-700: #374151;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            margin: 0;
+            background: var(--gray-100);
+            color: #111;
+        }
+        header {
+            background: #fff;
+            border-bottom: 1px solid #e5e7eb;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        header h1 {
+            margin: 0;
+            font-size: 1.2rem;
+            color: var(--gray-700);
+        }
+        nav a {
+            text-decoration: none;
+            color: var(--primary);
+            font-weight: 600;
+            margin-right: 1rem;
+        }
+        nav a:last-child { margin-right: 0; }
+        main {
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .panel {
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.08);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        form.filters {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem;
+        }
+        input, select, textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border-radius: 6px;
+            border: 1px solid #d1d5db;
+        }
+        button {
+            border: none;
+            border-radius: 6px;
+            padding: 0.45rem 1rem;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        button.primary {
+            background: var(--primary);
+            color: #fff;
+        }
+        button.secondary {
+            background: transparent;
+            color: var(--primary);
+            border: 1px solid var(--primary);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+        th, td {
+            text-align: left;
+            padding: 0.6rem 0.4rem;
+            border-bottom: 1px solid #f0f0f0;
+            font-size: 0.9rem;
+        }
+        .actions button {
+            margin-right: 0.5rem;
+        }
+        .pagination {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 1rem;
+            gap: 0.5rem;
+            align-items: center;
+        }
+        .badge {
+            padding: 0.2rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+        }
+        .badge.active { background: #dcfce7; color: #15803d; }
+        .badge.inactive { background: #fee2e2; color: #b91c1c; }
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(15,23,42,0.6);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            background: #fff;
+            border-radius: 12px;
+            padding: 1.5rem;
+            width: min(500px, 100%);
+        }
+        .modal-content h3 { margin-top: 0; }
+        .form-grid {
+            display: grid;
+            gap: 0.75rem;
+        }
+        textarea { min-height: 90px; resize: vertical; }
+        @media (max-width: 640px) {
+            header, main { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Product Management</h1>
+        <nav>
+            <a href="/static/index.html">Upload</a>
+            <a href="/static/products.html">Products</a>
+            <a href="/static/webhooks.html">Webhooks</a>
+        </nav>
+    </header>
+    <main>
+        <section class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+                <div>
+                    <h2 style="margin-bottom:0.2rem;">Filters</h2>
+                    <p style="margin:0;color:#555;">Find products by SKU, name, description, or status.</p>
+                </div>
+                <div>
+                    <button class="secondary" id="bulkDeleteBtn">Delete All</button>
+                    <button class="primary" id="newProductBtn">New Product</button>
+                </div>
+            </div>
+            <form class="filters" id="filterForm">
+                <label>
+                    SKU
+                    <input type="text" name="sku" placeholder="e.g. PROD-1001" />
+                </label>
+                <label>
+                    Name
+                    <input type="text" name="name" placeholder="Widget" />
+                </label>
+                <label>
+                    Description
+                    <input type="text" name="description" placeholder="Contains..." />
+                </label>
+                <label>
+                    Status
+                    <select name="active">
+                        <option value="">All</option>
+                        <option value="true">Active</option>
+                        <option value="false">Inactive</option>
+                    </select>
+                </label>
+                <label>
+                    Page size
+                    <select name="perPage">
+                        <option value="10">10</option>
+                        <option value="20" selected>20</option>
+                        <option value="50">50</option>
+                    </select>
+                </label>
+                <div style="align-self:end;">
+                    <button class="primary" type="submit">Apply</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <h2 style="margin:0;">Products</h2>
+                <span id="resultSummary"></span>
+            </div>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>SKU</th>
+                            <th>Name</th>
+                            <th>Description</th>
+                            <th>Status</th>
+                            <th>Updated</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="productTable">
+                        <tr><td colspan="6">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pagination">
+                <button class="secondary" id="prevPage">Prev</button>
+                <span id="pageInfo"></span>
+                <button class="secondary" id="nextPage">Next</button>
+            </div>
+        </section>
+    </main>
+
+    <div class="modal" id="productModal">
+        <div class="modal-content">
+            <h3 id="modalTitle">New Product</h3>
+            <form id="productForm" class="form-grid">
+                <label>
+                    SKU
+                    <input type="text" name="sku" required />
+                </label>
+                <label>
+                    Name
+                    <input type="text" name="name" required />
+                </label>
+                <label>
+                    Description
+                    <textarea name="description" placeholder="Optional"></textarea>
+                </label>
+                <label>
+                    Active
+                    <select name="active">
+                        <option value="true">True</option>
+                        <option value="false">False</option>
+                    </select>
+                </label>
+                <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+                    <button type="button" class="secondary" id="closeModal">Cancel</button>
+                    <button type="submit" class="primary">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            page: 1,
+            perPage: 20,
+            sku: '',
+            name: '',
+            description: '',
+            active: '',
+            editingId: null,
+            items: [],
+        };
+
+        const table = document.getElementById('productTable');
+        const pageInfo = document.getElementById('pageInfo');
+        const resultSummary = document.getElementById('resultSummary');
+        const modal = document.getElementById('productModal');
+        const productForm = document.getElementById('productForm');
+
+        document.getElementById('filterForm').addEventListener('submit', (event) => {
+            event.preventDefault();
+            const formData = new FormData(event.target);
+            state.sku = formData.get('sku') || '';
+            state.name = formData.get('name') || '';
+            state.description = formData.get('description') || '';
+            state.active = formData.get('active') || '';
+            state.perPage = Number(formData.get('perPage') || 20);
+            state.page = 1;
+            loadProducts();
+        });
+
+        document.getElementById('newProductBtn').addEventListener('click', () => openModal());
+        document.getElementById('closeModal').addEventListener('click', closeModal);
+        document.getElementById('bulkDeleteBtn').addEventListener('click', bulkDelete);
+        document.getElementById('prevPage').addEventListener('click', () => changePage(-1));
+        document.getElementById('nextPage').addEventListener('click', () => changePage(1));
+
+        productForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const formData = new FormData(event.target);
+            const payload = {
+                sku: formData.get('sku').trim(),
+                name: formData.get('name').trim(),
+                description: formData.get('description') || null,
+                active: formData.get('active') === 'true',
+            };
+
+            const method = state.editingId ? 'PUT' : 'POST';
+            const url = state.editingId ? `/api/products/${state.editingId}` : '/api/products';
+
+            try {
+                const response = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Unable to save product');
+                }
+                closeModal();
+                loadProducts();
+            } catch (error) {
+                alert(error.message);
+            }
+        });
+
+        function openModal(product) {
+            modal.classList.add('active');
+            productForm.reset();
+            state.editingId = product ? product.id : null;
+            document.getElementById('modalTitle').textContent = product ? 'Edit Product' : 'New Product';
+            if (product) {
+                productForm.sku.value = product.sku;
+                productForm.name.value = product.name;
+                productForm.description.value = product.description || '';
+                productForm.active.value = product.active ? 'true' : 'false';
+            } else {
+                productForm.active.value = 'true';
+            }
+        }
+
+        function closeModal() {
+            modal.classList.remove('active');
+            state.editingId = null;
+        }
+
+        async function loadProducts() {
+            table.innerHTML = '<tr><td colspan="6">Loading...</td></tr>';
+            const params = new URLSearchParams({
+                page: state.page,
+                per_page: state.perPage,
+            });
+            if (state.sku) params.append('sku', state.sku);
+            if (state.name) params.append('name', state.name);
+            if (state.description) params.append('description', state.description);
+            if (state.active) params.append('active', state.active === 'true');
+
+            try {
+                const response = await fetch(`/api/products?${params.toString()}`);
+                if (!response.ok) throw new Error('Failed to load products');
+                const data = await response.json();
+                renderTable(data);
+            } catch (error) {
+                table.innerHTML = `<tr><td colspan="6">${error.message}</td></tr>`;
+            }
+        }
+
+        function renderTable(data) {
+            if (!data.items.length) {
+                table.innerHTML = '<tr><td colspan="6">No products found.</td></tr>';
+                resultSummary.textContent = '0 results';
+                state.items = [];
+            } else {
+                state.items = data.items;
+                table.innerHTML = data.items.map(product => `
+                    <tr>
+                        <td>${product.sku}</td>
+                        <td>${product.name}</td>
+                        <td>${product.description || ''}</td>
+                        <td>
+                            <span class="badge ${product.active ? 'active' : 'inactive'}">
+                                ${product.active ? 'Active' : 'Inactive'}
+                            </span>
+                        </td>
+                        <td>${new Date(product.updated_at).toLocaleString()}</td>
+                        <td class="actions">
+                            <button class="secondary" onclick="editProduct(${product.id})">Edit</button>
+                            <button class="secondary" onclick="deleteProduct(${product.id})">Delete</button>
+                        </td>
+                    </tr>
+                `).join('');
+                resultSummary.textContent = `${data.total} products`;
+            }
+            pageInfo.textContent = `Page ${data.page} of ${Math.max(data.pages, 1)}`;
+            document.getElementById('prevPage').disabled = data.page <= 1;
+            document.getElementById('nextPage').disabled = data.page >= data.pages;
+        }
+
+        function changePage(offset) {
+            state.page = Math.max(1, state.page + offset);
+            loadProducts();
+        }
+
+        function editProduct(id) {
+            const product = state.items.find(item => item.id === id);
+            if (product) {
+                openModal(product);
+            }
+        }
+
+        async function deleteProduct(id) {
+            if (!confirm('Delete this product?')) return;
+            try {
+                const response = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error('Failed to delete product');
+                loadProducts();
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+
+        async function bulkDelete() {
+            if (!confirm('Delete ALL products? This cannot be undone.')) return;
+            try {
+                const response = await fetch('/api/products', { method: 'DELETE' });
+                if (!response.ok) throw new Error('Failed to delete products');
+                loadProducts();
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+
+        window.editProduct = editProduct;
+        window.deleteProduct = deleteProduct;
+        loadProducts();
+    </script>
+</body>
+</html>

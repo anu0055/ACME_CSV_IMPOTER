@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Webhooks | Acme CSV Importer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        :root {
+            --primary: #2563eb;
+            --gray-100: #f5f5f5;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            margin: 0;
+            background: var(--gray-100);
+        }
+        header {
+            background: #fff;
+            border-bottom: 1px solid #e5e7eb;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        header h1 {
+            margin: 0;
+            font-size: 1.2rem;
+        }
+        nav a {
+            text-decoration: none;
+            color: var(--primary);
+            font-weight: 600;
+            margin-right: 1rem;
+        }
+        nav a:last-child { margin-right: 0; }
+        main {
+            padding: 2rem;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        .panel {
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        button {
+            border: none;
+            border-radius: 6px;
+            padding: 0.45rem 1rem;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        button.primary { background: var(--primary); color: #fff; }
+        button.secondary {
+            background: transparent;
+            color: var(--primary);
+            border: 1px solid var(--primary);
+        }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+        th, td { padding: 0.65rem 0.4rem; border-bottom: 1px solid #f0f0f0; text-align: left; font-size: 0.9rem; }
+        .status-pill {
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            display: inline-block;
+        }
+        .status-pill.active { background: #dcfce7; color: #15803d; }
+        .status-pill.inactive { background: #fee2e2; color: #b91c1c; }
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(15,23,42,0.6);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            background: #fff;
+            border-radius: 12px;
+            padding: 1.5rem;
+            width: min(480px, 100%);
+        }
+        input, select, textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border-radius: 6px;
+            border: 1px solid #d1d5db;
+        }
+        .form-grid { display: grid; gap: 0.75rem; }
+        .test-panel {
+            background: #0f172a;
+            color: #e2e8f0;
+            border-radius: 8px;
+            padding: 0.75rem;
+            margin-top: 1rem;
+            font-size: 0.85rem;
+        }
+        @media (max-width: 640px) {
+            header, main { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Webhook Configuration</h1>
+        <nav>
+            <a href="/static/index.html">Upload</a>
+            <a href="/static/products.html">Products</a>
+            <a href="/static/webhooks.html">Webhooks</a>
+        </nav>
+    </header>
+    <main>
+        <section class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+                <div>
+                    <h2 style="margin-bottom:0.3rem;">Registered Webhooks</h2>
+                    <p style="margin:0;color:#555;">Add or edit destinations that receive upload notifications.</p>
+                </div>
+                <button class="primary" id="newWebhookBtn">Add Webhook</button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>URL</th>
+                            <th>Events</th>
+                            <th>Status</th>
+                            <th>Last Triggered</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="webhookTable">
+                        <tr><td colspan="5">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <div class="modal" id="webhookModal">
+        <div class="modal-content">
+            <h3 id="modalTitle">New Webhook</h3>
+            <form id="webhookForm" class="form-grid">
+                <label>
+                    Target URL
+                    <input type="url" name="url" placeholder="https://example.com/webhook" required />
+                </label>
+                <label>
+                    Event Types (comma separated)
+                    <input type="text" name="event_types" value="upload_complete" />
+                </label>
+                <label>
+                    Active
+                    <select name="active">
+                        <option value="true">True</option>
+                        <option value="false">False</option>
+                    </select>
+                </label>
+                <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+                    <button type="button" class="secondary" id="closeModal">Cancel</button>
+                    <button class="primary" type="submit">Save</button>
+                </div>
+            </form>
+            <div class="test-panel" id="testOutput" style="display:none;"></div>
+        </div>
+    </div>
+
+    <script>
+        const table = document.getElementById('webhookTable');
+        const modal = document.getElementById('webhookModal');
+        const form = document.getElementById('webhookForm');
+        const testOutput = document.getElementById('testOutput');
+        const state = { editingId: null, items: [] };
+
+        document.getElementById('newWebhookBtn').addEventListener('click', () => openModal());
+        document.getElementById('closeModal').addEventListener('click', closeModal);
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const formData = new FormData(event.target);
+            const payload = {
+                url: formData.get('url'),
+                event_types: formData.get('event_types')
+                    .split(',')
+                    .map(v => v.trim())
+                    .filter(Boolean),
+                active: formData.get('active') === 'true'
+            };
+            const method = state.editingId ? 'PUT' : 'POST';
+            const url = state.editingId ? `/api/webhooks/${state.editingId}` : '/api/webhooks';
+
+            try {
+                const response = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Unable to save webhook');
+                }
+                closeModal();
+                loadWebhooks();
+            } catch (error) {
+                alert(error.message);
+            }
+        });
+
+        function openModal(webhook) {
+            state.editingId = webhook ? webhook.id : null;
+            document.getElementById('modalTitle').textContent = webhook ? 'Edit Webhook' : 'New Webhook';
+            form.reset();
+            form.active.value = 'true';
+            if (webhook) {
+                form.url.value = webhook.url;
+                form.event_types.value = webhook.event_types.join(', ');
+                form.active.value = webhook.active ? 'true' : 'false';
+            }
+            testOutput.style.display = 'none';
+            modal.classList.add('active');
+        }
+
+        function closeModal() {
+            modal.classList.remove('active');
+            state.editingId = null;
+            testOutput.style.display = 'none';
+        }
+
+        async function loadWebhooks() {
+            table.innerHTML = '<tr><td colspan="5">Loading...</td></tr>';
+            try {
+                const response = await fetch('/api/webhooks');
+                if (!response.ok) throw new Error('Failed to load webhooks');
+                const data = await response.json();
+                state.items = data;
+                if (!data.length) {
+                    table.innerHTML = '<tr><td colspan="5">No webhooks configured.</td></tr>';
+                    return;
+                }
+                table.innerHTML = data.map(webhook => `
+                    <tr>
+                        <td>${webhook.url}</td>
+                        <td>${webhook.event_types.join(', ')}</td>
+                        <td>
+                            <span class="status-pill ${webhook.active ? 'active' : 'inactive'}">
+                                ${webhook.active ? 'Active' : 'Inactive'}
+                            </span>
+                        </td>
+                        <td>${webhook.last_triggered ? new Date(webhook.last_triggered).toLocaleString() : 'Never'}</td>
+                        <td>
+                            <button class="secondary" onclick="editWebhook(${webhook.id})">Edit</button>
+                            <button class="secondary" onclick="testWebhook(${webhook.id})">Test</button>
+                            <button class="secondary" onclick="deleteWebhook(${webhook.id})">Delete</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (error) {
+                table.innerHTML = `<tr><td colspan="5">${error.message}</td></tr>`;
+            }
+        }
+
+        async function deleteWebhook(id) {
+            if (!confirm('Delete this webhook?')) return;
+            try {
+                const response = await fetch(`/api/webhooks/${id}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error('Unable to delete webhook');
+                loadWebhooks();
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+
+        async function testWebhook(id) {
+            try {
+                const response = await fetch(`/api/webhooks/${id}/test`, { method: 'POST' });
+                if (!response.ok) throw new Error('Test failed to start');
+                const data = await response.json();
+                testOutput.style.display = 'block';
+                testOutput.textContent = data.status === 'success'
+                    ? `✅ Status ${data.status_code} in ${data.response_time}s`
+                    : `❌ ${data.error || 'Unknown error'}`;
+            } catch (error) {
+                testOutput.style.display = 'block';
+                testOutput.textContent = error.message;
+            }
+            modal.classList.add('active');
+        }
+
+        function editWebhook(id) {
+            const webhook = state.items.find(item => item.id === id);
+            if (webhook) {
+                openModal(webhook);
+            }
+        }
+
+        window.editWebhook = editWebhook;
+        window.deleteWebhook = deleteWebhook;
+        window.testWebhook = testWebhook;
+        loadWebhooks();
+    </script>
+</body>
+</html>
